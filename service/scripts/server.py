@@ -79,6 +79,7 @@ from container_meta import (
 from format_dispatch import classify_bytes
 from image_meta import clean_image, inspect_image, run_synthid_score, synthid_is_watermarked
 from score_stylometry import score_text_stylometry
+from document_text import extract_document_text
 from text_detectors import detector_status, run_all_text_detectors, run_text_detectors
 from text_unicode import clean_text, inspect_text
 from text_watermark import (
@@ -1162,6 +1163,20 @@ def _inspect_payload(data: bytes, name: str, run_detect: bool) -> dict[str, Any]
             report = inspect_av(path, data=data).to_dict()
         else:
             report = inspect_container(path, data=data).to_dict()
+            suffix = Path(name).suffix.lower()
+            if suffix in (".pdf", ".docx"):
+                extracted = extract_document_text(data, suffix)
+                analysis = {key: value for key, value in extracted.items() if key != "text"}
+                if extracted.get("status") in ("ok", "partial") and extracted.get("text", "").strip():
+                    raw_text = extracted["text"]
+                    analysis["stylometry"] = score_text_stylometry(raw_text, path=name or "<document>").to_dict()
+                    if run_detect:
+                        analysis["text_detectors"] = run_all_text_detectors(raw_text)
+                else:
+                    analysis["stylometry_status"] = "not_tested"
+                    if run_detect:
+                        analysis["text_detectors_status"] = "not_tested"
+                report["document_text_analysis"] = analysis
     synthid = report.get("synthid") or {}
     synthid_failed = isinstance(synthid, dict) and synthid.get("available") is False
     res: dict[str, Any] = {
@@ -1215,6 +1230,23 @@ def _detect_payload(data: bytes, name: str) -> dict[str, Any]:
         else:
             detections = []
             report = inspect_container(path, data=data).to_dict()
+            suffix = Path(name).suffix.lower()
+            if suffix in (".pdf", ".docx"):
+                extracted = extract_document_text(data, suffix)
+                analysis = {key: value for key, value in extracted.items() if key != "text"}
+                if extracted.get("status") in ("ok", "partial") and extracted.get("text", "").strip():
+                    raw_text = extracted["text"]
+                    detections = run_all_text_detectors(raw_text)
+                    s_rep = score_text_stylometry(raw_text, path=name or "<document>")
+                    detections.append({"detector": "stylometry", "available": True, **s_rep.to_dict()})
+                else:
+                    detections.append({
+                        "detector": "document_text_extraction",
+                        "available": False,
+                        "status": extracted.get("status", "error"),
+                        "reason": extracted.get("reason", "text extraction did not complete"),
+                    })
+                report["document_text_analysis"] = analysis
             return {
                 "ok": True,
                 "kind": kind,
