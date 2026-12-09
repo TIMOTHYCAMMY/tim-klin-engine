@@ -60,6 +60,7 @@ COPY scripts /app/scripts
 RUN chmod -R a+rX /app/scripts
 
 RUN python3 -m pip install --no-cache-dir "pip==26.2.1"
+RUN python3 -m pip install --no-cache-dir "pypdf==6.4.1"
 
 # Unprivileged runtime user. The service only reads request bodies and writes
 # to temp files / stdout, so nothing under /app needs root.
